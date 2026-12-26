@@ -41,7 +41,7 @@ pub fn build_prompt(query: &str, tiles: &[ScoredTile], max_tokens: usize) -> Str
     // "[PLATO CONTEXT]\n" (17) + "\n\n[QUERY]\n" (9) + query
     let structural = "[PLATO CONTEXT]\n\n\n[QUERY]\n";
     let structural_tokens = structural.len() / 4 + 1; // conservative ceiling
-    let query_tokens = (query.len() + 3) / 4;
+    let query_tokens = query.len().div_ceil(4);
     let context_budget = max_tokens
         .saturating_sub(structural_tokens)
         .saturating_sub(query_tokens);
@@ -67,7 +67,11 @@ pub fn build_context(tiles: &[ScoredTile], max_tokens: usize) -> String {
 
     // Sort tiles by score descending (clone indices to avoid mutating input).
     let mut sorted: Vec<&ScoredTile> = tiles.iter().collect();
-    sorted.sort_by(|a, b| b.score.partial_cmp(&a.score).unwrap_or(std::cmp::Ordering::Equal));
+    sorted.sort_by(|a, b| {
+        b.score
+            .partial_cmp(&a.score)
+            .unwrap_or(std::cmp::Ordering::Equal)
+    });
 
     let mut context = String::new();
     let mut chars_used: usize = 0;
@@ -96,10 +100,7 @@ pub fn rank_for_context<'a>(tiles: &'a [ScoredTile], query: &str) -> Vec<(f64, &
         return tiles.iter().map(|t| (0.0, t)).collect();
     }
 
-    let query_words: Vec<String> = query
-        .split_whitespace()
-        .map(|w| w.to_lowercase())
-        .collect();
+    let query_words: Vec<String> = query.split_whitespace().map(|w| w.to_lowercase()).collect();
     let query_word_count = query_words.len() as f64;
 
     let mut scored: Vec<(f64, &ScoredTile)> = tiles
@@ -165,7 +166,10 @@ mod tests {
     fn test_build_prompt_includes_query_and_context() {
         let tiles = vec![make_tile("What is 2+2?", "4", "math", 0.9)];
         let prompt = build_prompt("Explain addition", &tiles, 1000);
-        assert!(prompt.contains("[PLATO CONTEXT]"), "missing PLATO CONTEXT header");
+        assert!(
+            prompt.contains("[PLATO CONTEXT]"),
+            "missing PLATO CONTEXT header"
+        );
         assert!(prompt.contains("[QUERY]"), "missing QUERY header");
         assert!(prompt.contains("Explain addition"), "missing query text");
         assert!(prompt.contains("What is 2+2?"), "missing tile question");
@@ -182,7 +186,11 @@ mod tests {
         let ctx_start = prompt.find("[PLATO CONTEXT]\n").unwrap() + "[PLATO CONTEXT]\n".len();
         let ctx_end = prompt.find("\n\n[QUERY]").unwrap();
         let context_block = &prompt[ctx_start..ctx_end];
-        assert!(context_block.is_empty(), "expected empty context block, got: {:?}", context_block);
+        assert!(
+            context_block.is_empty(),
+            "expected empty context block, got: {:?}",
+            context_block
+        );
     }
 
     #[test]
@@ -190,7 +198,14 @@ mod tests {
         // Each tile answer is 400 chars = 100 tokens.  With budget of 30 tokens we
         // expect no tile to fit in the context.
         let tiles: Vec<ScoredTile> = (0..5)
-            .map(|i| make_tile("Q", &"x".repeat(400), &format!("d{}", i), 0.9 - i as f64 * 0.1))
+            .map(|i| {
+                make_tile(
+                    "Q",
+                    &"x".repeat(400),
+                    &format!("d{}", i),
+                    0.9 - i as f64 * 0.1,
+                )
+            })
             .collect();
         let prompt = build_prompt("small query", &tiles, 30);
         // context block should be empty because budget is too small
@@ -213,8 +228,8 @@ mod tests {
             .map(|i| make_tile("Q", &"x".repeat(400), "d", 0.9 - i as f64 * 0.1))
             .collect();
         let ctx = build_context(&tiles, 100); // 400 chars
-        // At most one tile (which itself is ~406 chars > 400) should not fit
-        // so the context should be empty.
+                                              // At most one tile (which itself is ~406 chars > 400) should not fit
+                                              // so the context should be empty.
         assert!(
             ctx.is_empty(),
             "expected empty context for tight budget, got {} chars",
@@ -233,7 +248,10 @@ mod tests {
         let high_pos = ctx.find("high answer").unwrap();
         let mid_pos = ctx.find("mid answer").unwrap();
         let low_pos = ctx.find("low answer").unwrap();
-        assert!(high_pos < mid_pos, "high score tile should appear before mid");
+        assert!(
+            high_pos < mid_pos,
+            "high score tile should appear before mid"
+        );
         assert!(mid_pos < low_pos, "mid score tile should appear before low");
     }
 
@@ -309,9 +327,18 @@ mod tests {
         };
         let result = inject_deadband("Do something.", &check);
         assert!(result.starts_with("[SAFETY]"), "should start with [SAFETY]");
-        assert!(result.contains("overheating"), "should include first violation");
-        assert!(result.contains("out of bounds"), "should include second violation");
-        assert!(result.contains("Do something."), "original prompt should be preserved");
+        assert!(
+            result.contains("overheating"),
+            "should include first violation"
+        );
+        assert!(
+            result.contains("out of bounds"),
+            "should include second violation"
+        );
+        assert!(
+            result.contains("Do something."),
+            "original prompt should be preserved"
+        );
     }
 
     // --- build_system_message ---
